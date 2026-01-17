@@ -1,0 +1,104 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: video-pipeline-
+spec:
+  entrypoint: pipeline
+  volumeClaimTemplates:
+    - metadata:
+        name: shared-data
+      spec:
+        accessModes: ["ReadWriteMany"]
+        resources:
+          requests:
+            storage: 1Gi
+
+  templates:
+
+  # ---------------- PIPELINE DAG ----------------
+  - name: pipeline
+    dag:
+      tasks:
+        - name: phase-0
+          template: phase-0
+
+        - name: phase-1
+          dependencies: [phase-0]
+          template: phase-1
+          arguments:
+            parameters:
+              - name: interval
+                value: "{{item}}"
+          withItems:
+            - "0-100"
+            - "100-200"
+            - "200-300"
+
+        - name: phase-2
+          dependencies: [phase-1]
+          template: phase-2
+          arguments:
+            parameters:
+              - name: interval
+                value: "{{tasks.phase-1.outputs.parameters.interval}}"
+
+        - name: phase-3
+          dependencies: [phase-2]
+          template: phase-3
+
+  # ---------------- TEMPLATES ----------------
+  - name: phase-0
+    container:
+      image: video-pipeline:latest
+      command: ["python", "phase_0.py"]
+      volumeMounts:
+        - name: shared-data
+          mountPath: /data
+
+  - name: phase-1
+    inputs:
+      parameters:
+        - name: interval
+    container:
+      image: video-pipeline:latest
+      command:
+        - python
+        - phase_1.py
+        - --interval
+        - "{{inputs.parameters.interval}}"
+        - --data-dir
+        - /data
+      volumeMounts:
+        - name: shared-data
+          mountPath: /data
+      nodeSelector:
+        high-cpu: "true"
+
+  - name: phase-2
+    inputs:
+      parameters:
+        - name: interval
+    container:
+      image: video-pipeline:latest
+      command:
+        - python
+        - phase_2.py
+        - --interval
+        - "{{inputs.parameters.interval}}"
+        - --data-dir
+        - /data
+      volumeMounts:
+        - name: shared-data
+          mountPath: /data
+
+  - name: phase-3
+    container:
+      image: video-pipeline:latest
+      command:
+        - python
+        - phase_3.py
+        - --data-dir
+        - /data
+      volumeMounts:
+        - name: shared-data
+          mountPath: /data
